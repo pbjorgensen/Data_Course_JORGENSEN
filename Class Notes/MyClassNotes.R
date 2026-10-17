@@ -331,4 +331,129 @@ penguins |>
   geom_point() +
   scale_color_viridis_d() +
   facet_wrap(sex)
+
+## 10/06/2026 ####
+
+library(palmerpenguins)
+library(tidyverse)
+library(ggplot2)
+
+p1 = penguins |> 
+  drop_na() |> 
+ggplot(aes(x = body_mass_g,
+           color = species)) +
+  geom_density(aes(y = after_stat(count)*125, color = species),
+               fill = NA, linewidth = 0.8, linetype = 'dashed') +
+  geom_histogram(binwidth = 100, position = 'identity') +
+  labs(x = 'Body Mass (g)',
+       y = 'Count',
+       title = 'Distribution of Penguin Body Mass By Species') +
+  theme(plot.title = element_text(hjust = 0.5))
+
+p2 = penguins |> 
+  drop_na() |> 
+  ggplot(aes(x = body_mass_g,
+             color = species)) +
+  geom_density(aes(y = after_stat(count)*125, color = species),
+               fill = NA, linewidth = 0.8, linetype = 'dashed') +
+  geom_histogram(binwidth = 100, position = 'identity') +
+  labs(x = 'Body Mass (g)',
+       y = 'Count',
+       title = 'Distribution of Penguin Body Mass By Species') +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  theme(axis.title.y = element_text(angle = 0, vjust = 0.5))
   
+
+install.packages('patchwork')
+library(patchwork)
+
+p1 | p2
+
+DatasaurusDozen = read.delim('Data/DatasaurusDozen.tsv')
+
+View(DatasaurusDozen)
+
+str(DatasaurusDozen)
+
+DatasaurusDozen |>
+  filter(dataset) |> 
+  group_by(dataset) |> 
+  summarise(num_datasets = nrow(dataset))
+
+unique(DatasaurusDozen$dataset)
+
+DatasaurusDozen |> 
+  select(dino) |> 
+  ggplot(aes(x = x,
+             y = y)) +
+  geom_point()
+
+## 10/08/2026 ####
+penguins |> 
+  drop_na(sex) |> 
+  group_by(species) |> 
+  summarise(avg_weight = round(mean(body_mass_g),2)) |> 
+  ggplot(aes(x = species,
+             y = avg_weight))+
+  geom_col()+
+  geom_text(aes(label = avg_weight))
+
+#vjust =
+#hjust =
+
+penguins |> 
+  drop_na()
+
+unique(DatasaurusDozen$dataset)
+names(DatasaurusDozen)
+
+
+DatasaurusDozen |> 
+  group_by(dataset) |> 
+  summarise(mean_x = mean(x),
+            mean_y = mean(y),
+            max_x = max(x),
+            max_y = max(y),
+            min_x = min(x),
+            min_x = min(y),
+            sd_x = sd(x),
+            sd_y = sd(y))
+
+DatasaurusDozen |> 
+  ggplot(aes(x = x,
+             y = y))+
+  geom_point()+
+  facet_wrap(~dataset)
+
+install.packages('GGally')
+library(GGally)
+ggpairs(penguins)
+
+penguins |> 
+  drop_na(body_mass_g, bill_depth_mm, sex) |> 
+  group_by(body_mass_g, bill_depth_mm, species) |> 
+  ggplot(aes(x = bill_depth_mm,
+             y = body_mass_g,
+             color = sex)) +
+  geom_point(alpha = 0.6, size = 2)+
+  labs(x = 'Bill Depth (mm)',
+       y = 'Body Mass (g)',
+       color = 'Sex')+
+  facet_wrap(~species)+
+  theme(axis.title.x = element_text(face = 'bold'),
+        axis.title.y = element_text(face = 'bold'),
+        strip.text = element_text(face = 'bold'))+
+  scale_color_manual(values = c('male' = 'green', 'female' = 'purple'))
+
+install.packages('ggmap')
+library(ggmap)
+
+location = 'Callao'
+
+map = get_map(location = location, size = 12)
+ggplot(map)
+
+install.packages('leaflet')
+library(leaflet)
+
+leaflet = 
