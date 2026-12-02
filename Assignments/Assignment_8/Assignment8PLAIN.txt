@@ -1,0 +1,30 @@
+1. Yes, Nitrogen and Temperature have large p-values (>0.1), which one might interpret as scientifically meaningless because they are not significant, while Light has the smallest p-value and is significant.
+
+2. It looks like for the Growth Rate vs Nitrogen plot there may be a non-linear relationship where there is an optimal nitrogen value but below and above that value the growth rates are worse. https://www.econometrics-with-r.org/8.1-a-general-strategy-for-modelling-nonlinear-regression-functions.html
+
+3. #### Non-linear relationships model with a linear model
+
+nl_df = read.csv("../../Data/non_linear_relationship.csv")
+
+nl_df |> 
+ggplot(aes(x = predictor,
+           y = response)) +
+geom_point()
+
+## Log-transforming the data
+mod_log = lm(log(response) ~ predictor, data = nl_df)
+
+nl_log = nl_df |> 
+  mutate(pred_log = exp(predict(mod_log)))
+
+## Plotting data log-transformed and regressing
+nl_log |> 
+ggplot(aes(x = predictor, y = log(response))) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE, color = "red")
+
+## Applying predicted log regression but in non-log space
+nl_log |> 
+  ggplot(aes(x = predictor)) +
+    geom_point(aes(y = response)) +
+    geom_line(aes(y = pred_log), color = "red", linewidth = 1)
