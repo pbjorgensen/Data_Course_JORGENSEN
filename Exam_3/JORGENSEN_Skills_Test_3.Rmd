@@ -1,0 +1,148 @@
+---
+title: "Exam 3: Re-creating a Graph Skills Test"
+output: html_document
+---
+## First Dataset
+
+### Importing the Data
+
+To recreate the given graph I first started by loading in the `tidyverse` package and then read in and defined the `FacultySalaries_1995.csv` dataset. See script below.
+
+```{r Data Import, echo=TRUE, message=FALSE, warning=FALSE, results='hide'}
+#### Data Import
+library(tidyverse)
+
+df = read.csv("FacultySalaries_1995.csv")
+```
+
+<br>
+
+### Cleaning the Data
+
+After examining the data frame, I noticed several things: `Tier VIIB` was not in the graph, the `AvgProfSalaryAll` through `NumFacultyAll` columns were unnecessary to keep for this assignment, and the data frame needed to be pivoted longer from its current state into `Rank` and `Salary` columns. Therefore I filtered out `Tier VIIB`, deleted the `AvgProfSalaryAll` through `NumFacultyAll` columns from the data frame, and pivoted the data into a more useful form. I called this new data frame `longdf1`.
+
+After completing those steps I used `case_when` to change all the original columns names into a shorter more useful form (e.g., `Full`, `Assoc`, `Assist`). That left the data clean, see the script below!
+
+```{r Data Cleaning, message=FALSE, warning=FALSE}
+#### Data Cleaning
+
+## Removing Tier VIIB, Removing unnecessary columns, and pivoting salary columns into a longer form
+longdf1 = df |> 
+  filter(Tier != "VIIB") |> 
+  select(-(AvgProfSalaryAll:NumFacultyAll)) |> 
+  pivot_longer(cols = c(AvgFullProfSalary, AvgAssocProfSalary, AvgAssistProfSalary),
+               names_to = "Rank",
+               values_to = "Salary")
+
+## Changes original rank column names to a shorter form
+longdf2 = longdf1 |> 
+  mutate(Rank = case_when(Rank == 'AvgFullProfSalary' ~ "Full",
+                          Rank == 'AvgAssocProfSalary' ~ "Assoc",
+                          Rank == 'AvgAssistProfSalary' ~ "Assist"))
+```
+
+<br>
+
+### Plotting the Data
+
+After cleaning I knew the data needed to be facet wrapped by tier, the x axis and fill be defined by professor rank, and the y axis be defined by salary. Once this was written it the rest came down to cosmetic tweaks. See the script and plot below.
+
+```{r Data Plotting, message=FALSE, warning=FALSE, fig.cap = "Figure 1. Faculty salary by professor rank across university tiers.", fig.align= 'center'}
+#### Graph Re-creation; Facet wrapped by tier, colored by professor rank, x axis = professor rank, y axis = salary
+longdf2 |> 
+  ggplot(aes(x = Rank,
+             y = Salary,
+             fill = Rank)) +
+  geom_boxplot() +
+  facet_wrap(~ Tier) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 60, hjust = 1))
+```
+
+<br>
+
+### ANOVA Model
+
+After plotting, I created an ANOVA model testing the influence of `State`, `Tier`, and `Rank` on `Salary`. This model excludes the interactions between predictors. See the script and output below.
+
+```{r ANOVA Model, message=FALSE, warning=FALSE}
+#### ANOVA Model and summary output
+mod1 = aov(formula = Salary ~ State + Tier + Rank, data = longdf2)
+summary(mod1)
+```
+
+<br>
+<br>
+
+## Second Dataset
+
+### Importing the Data
+
+First I imported the `Juniper_Oils.csv` dataset and defined it as data frame `df_jr`. See script below.
+
+```{r}
+#### Data Import
+library(tidyverse) #just in case
+
+df_jr = read.csv('Juniper_Oils.csv')
+```
+
+<br>
+
+### Cleaning the Data
+
+Then I got rid of almost all non-essential columns (leaving ones that could be significant for identification in a hypothetical situation) and pivoted the data frame to be longer, making a column named `ChemicalID` and `Concentration`. See script below.
+
+```{r}
+#### Data Cleaning
+
+## Including only essential rows for identification and plotting, pivotting data frame longer
+long_dfjr = df_jr |> 
+  select(-(Field_Office:Tracking_Number)) |> 
+  select(-(Yield_percent:ChemMean)) |> 
+  pivot_longer(cols = c("alpha.pinene","para.cymene","alpha.terpineol","cedr.9.ene","alpha.cedrene","beta.cedrene","cis.thujopsene","alpha.himachalene","beta.chamigrene","cuparene","compound.1","alpha.chamigrene","widdrol","cedrol","beta.acorenol","alpha.acorenol","gamma.eudesmol","beta.eudesmol","alpha.eudesmol","cedr.8.en.13.ol","cedr.8.en.15.ol","compound.2","thujopsenal"),
+               names_to = "ChemicalID",
+               values_to = "Concentration")
+```
+
+<br>
+
+### Plotting the Data
+
+After cleaning I was easily able to plot the data. See script and figure below.
+
+```{r Data Plotting 2, message=FALSE, warning=FALSE, fig.cap= "Figure 2. Concentration of Juniper chemicals by amount of years since burn", fig.align= 'center'}
+#### Data Plotting
+
+## Simple facet wrapped plot using chemicalID, concentration, and Years since burn
+long_dfjr |> 
+  ggplot(aes(x = YearsSinceBurn,
+             y = Concentration)) +
+  geom_smooth() +
+  facet_wrap(~ChemicalID, scales = "free_y") +
+  theme_minimal()
+```
+
+<br>
+
+### Significantly Affected by "Years Since Burn"
+
+To understand what chemicals were significantly affected for years after the burn, I created a statistical model of the interaction between `ChemicalID` and `YearsSinceBurn` on `Concentration`. This revealed a few chemicals that were significantly affected for years after the burn. Each of those chemicals were input into their own data frame with summarized statistical values. See the script and output for this below.
+
+```{r Tidy Data Frame, message=FALSE, warning=FALSE, results='hide'}
+#### Data Frame of Significantly Affected Chemicals
+
+library(broom)
+
+mod2 = glm(formula = Concentration ~ ChemicalID * YearsSinceBurn, data = long_dfjr)
+summary(mod2)
+
+tidy(mod2)
+
+sig_dfjr = tidy(mod2) |> 
+  filter(p.value < 0.05)
+```
+
+```{r}
+sig_dfjr
+```
