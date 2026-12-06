@@ -1,0 +1,243 @@
+---
+title: "BIOL3100 Final Project"
+author: "Parker Jorgensen"
+output:
+  html_document:
+    code_folding: hide
+    toc: true
+    toc_float:
+      collapsed: false
+      smooth_scroll: true
+    toc_depth: 2
+---
+
+<style>
+  .figure, figure, .float {
+    text-align: center;
+    margin-top: 20px;
+    margin-bottom: 20px;
+  }
+  .figure img, figure img, .float img {
+    display: block;
+    margin: 0 auto;         /* "auto" on the left and right centres the image */
+  }
+  p.caption, .caption, figcaption, .figcaption {
+    margin-top: 4px;
+    margin-bottom: 0;
+    text-align: center !important;
+  }
+</style>
+
+# Project Background
+Granites are fundamental to the growth of continents and host precious metals extracted globally for economic use. However, the chemical and physical processes that occur within intrusions as they emplace and crystallize are still not very well understood. In order to better understand these processes, geologists measure the chemistry of <mm sized crystals that grew while the granite still contained melt. Those measurements can constrain the age of the crystal, the melt conditions of the magma, and the cooling duration of the rock down to its solidus.
+
+**My research project investigates the Ibapah stock, a ~35 to 44 million year old intrusion of granite in the Deep Creek Mountains of western Utah. In this study, I characterized sample texture and mineral assemblage, measured whole&ndash;rock chemistry, collaborated on zircon depth profiling, and conducted U&ndash;Pb petrochronology in zircon and titanite to establish how the Ibapah stock was constructed and over what timescales. This class project specifically focuses on the depth profiling data that came out of that larger research project.**
+
+![Figure 1. Map of the Deep Creek Mountains and surrounding mountain ranges. Figure 2. Geologic map of the Ibapah stock](Artboard 4.png){width=100%}
+
+<br>
+Depth profiling has only recently been developed as a technique for analyzing U&ndash;Pb bearing crystals. It works by using a high&ndash;power laser to drill across distinct chemical zones in a single crystal. This produces time&ndash;series data that when reduced can resolve the chemistry and, in some cases, age of those distinct zones.
+
+![Figure 3. Schematic illustration showing laser-drilled pits in a mineral with the associated time-series data. From Cottle & Stearns (2017)](SSDepthProfile.png){width=80%}
+
+![Figure 4. Cathodoluminescence image of a zircon with a laser-drilled depth profile pit. From Schoonover et al. (2024)](DepthProfile.png){width=80%}
+
+### Research Question
+**Question:** Do the exterior zones of zircons (rims) record lower Ti, and therefore cooler crystallization temperatures, than zircon interiors (mantles)?
+
+**Background logic:** Zircon grows outward like tree rings, so the exterior should be younger than the interior.
+
+**Hypothesis:** If zircon grew while the magma of the Ibapah stock cooled, the younger exteriors should contain less Ti, since less Ti means a cooler melt.
+
+**Prediction:** Within individual grains, median exterior Ti will be lower than median interior Ti.
+
+# Methods
+
+### Data Preparation
+
+#### Overview
+309 zircon grains from 10 Ibapah stock samples were analyzed by laser&ndash;ablation depth profiling (LASS&ndash;ICP&ndash;MS) at Penn State's LionChron Facility. A high&ndash;power laser was used to drill into individual crystals over a ~60 second duration, collecting an observation of data at 0.5 second intervals. This produced 309 csv files each with ~120 rows of data. Elapsed time is an analogue for depth where the earliest times are the exterior of the zircon grain and the latest times are the interior. All 309 csv files were stacked and combined into a single dataset.
+
+<br>
+
+#### Importing & Cleaning
+First, the data were subset into elapsed time, Ti concentration, and sample/grain ID. The data frame was then filtered for Ti > 0 ppm and ≤ 50 ppm. This was conducted to exclude measurements below the detection limit of the instrument and to exclude high&ndash;Ti mineral inclusions like rutile. See the R script below for import and cleaning.
+
+```{r Data Import & Cleaning, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(zoo)
+library(ggstatsplot)
+
+#### Section 1 - Importing Data
+
+A = read.csv("depth_profiles_all.csv")
+
+#### Section 2 - Subsetting & Cleaning Data Frame
+
+ti_df = A |> 
+  select(Elapsed.Time, Ti49_ppm, sample, profile, path_id)
+
+n_before = nrow(ti_df) #number of rows before filtering
+
+## Remove impossible Ti values
+
+ti_df = ti_df |> 
+  filter(Ti49_ppm > 0, Ti49_ppm <= 50)
+```
+
+#### Smoothing & Defining Zones
+A moving average with a window of 7 was then applied to the subsetted Ti data and specific zones of time were chosen for the calculation of exterior and interior median Ti values. Exterior (rim) zones were defined as the first 10 seconds of the depth profile while interior (mantle) zones were defined as the last 10 seconds of the depth profile. The rest of the data outside of those zones were then filtered out and a median for each zone was calculated, with NA values being excluded. The later statistical test will calculate the differences internally and compare them on a per grain basis. However, for ease of viewing the difference between interior and exterior Ti values was also added to the data frame. See this section of R script below.
+
+```{r Smoothing & Zones, message=FALSE, warning=FALSE, results = 'hide'}
+#### Section 3 - Smoothing & Zones
+
+ti_df = ti_df |> 
+  arrange(path_id, Elapsed.Time) |> 
+  mutate(Ti_s = rollmean(Ti49_ppm, k = 7, fill = NA),
+         t_end = max(Elapsed.Time),
+         .by = path_id) |> 
+  mutate(Zone = case_when(Elapsed.Time <= 10         ~ "Exterior",
+                          Elapsed.Time >= t_end - 10 ~ "Interior",
+                          TRUE                       ~ NA_character_))
+
+## Checks
+n_distinct(A$path_id)                                  # grains before cleaning
+n_distinct(ti_df$path_id)                              # grains after cleaning
+ti_df |> distinct(sample, path_id) |> count(sample)    # grains per sample
+nrow(A) - nrow(ti_df)                                  # slices removed
+summary(ti_df$Ti_s)                                    # mostly ~2-30 ppm?
+ti_df |> distinct(path_id, t_end) |> pull(t_end) |> summary()   # profile lengths (min 30.29 s)
+
+#### Section 4 - One row per grain: median exterior Ti and median interior Ti
+
+grains = ti_df |> 
+  filter(!is.na(Zone)) |> 
+  group_by(sample, path_id, Zone) |> 
+  summarise(med_Ti = median(Ti_s, na.rm = T), .groups = "drop") |> 
+  pivot_wider(names_from = Zone, values_from = med_Ti) |> 
+  rename(exterior_Ti = Exterior, interior_Ti = Interior) |> 
+  drop_na(exterior_Ti, interior_Ti) |> 
+  mutate(diff_Ti = interior_Ti - exterior_Ti)
+
+grains
+nrow(grains) #grains in test
+summary(grains$diff_Ti) #look before testing
+mean(grains$diff_Ti > 0) #share of grains with higher-Ti interiors
+```
+
+### Statistical Testing
+
+After cleaning and preparation, the data were statistically tested using the paired wilcoxon signed&ndash;rank test to understand the differences between interior and exterior Ti and temperature values. This was compared with the paired test of ggstatsplot and figures showing the difference in median Ti and temperature values were plotted. The figures, results, and script from these tests are described and shown in the **Results** section.
+
+# Results
+
+### Paired Wilcoxon Signed&ndash;Rank Statistical Test
+
+A paired Wilcoxon signed&ndash;rank test was chosen as the statistical test for this data. It is a non&ndash;parametric test that compares two paired measurements where the differences are not normally distributed. This test ranks differences across paired data and for that reason it is also robust against extreme values. 
+
+The results of the test give a test statistic (V) which is calculated by summing the ranks of the differences across all the grains. A larger V means that a larger percentage of the total rank comes from grains with higher&ndash;Ti interiors. The results also give a p&ndash;value and 95% CI. A p&ndash;value <0.001 means that its unlikely there is no difference between the exterior and interior Ti values. However, the p&ndash;value does not provide how large the difference is. That is reserved for the 95% CI which gives a robust estimate for the difference. See the results of the paired Wilcoxon signed&ndash;rank test below.
+
+```{r Paired Wilcoxon test, echo=FALSE, message=FALSE, warning=FALSE}
+#### Section 5 - Paired Wilcoxon signed-rank test on Ti
+
+wilcox.test(grains$interior_Ti, grains$exterior_Ti, paired = TRUE, conf.int = TRUE)
+```
+
+### Interior vs. Exterior Ti
+
+86.5% of grains across the entire data frame have a difference above zero. This proportion agrees well with the results of the paired wilcoxon signed&ndash;rank test above which shows that it is unlikely that there is not a difference between the zones (p&ndash;value < 2.2e&ndash;16) and that the typical difference between zones lies within a 95% CI of (5.3, 7.1). This confidence interval is also in agreeance with the pseudomedian value of 6.2.
+
+```{r, fig.cap = "Figure 5. Paired box-violin plot made with ggwithinstats(), showing the distribution of median Ti values between zones, with the paired Wilcoxon test results reported above.", fig.width=8, fig.height=8, fig.align='center'}
+grains_long = grains |> 
+  pivot_longer(c(exterior_Ti, interior_Ti), names_to = "Zone", values_to = "Ti") |> 
+  mutate(Zone = factor(Zone, levels = c("interior_Ti", "exterior_Ti"),      # interior first
+                       labels = c("Interior (last 10 s)", "Exterior (first 10 s)")))
+
+grains_long |> 
+  arrange(path_id, Zone) |> 
+  ggwithinstats(x = Zone,
+                y = Ti,
+                type = "nonparametric",
+                point.path = FALSE,
+                xlab = NULL,
+                ylab = "Median Ti per grain (ppm)")
+```
+
+<br>
+
+### Ti&ndash;in&ndash;zircon Temperatures
+
+Ti&ndash;in&ndash;zircon is a calibrated thermometer that was developed by Watson & Harrison (2005) and, given two specific inputs, can quantitatively estimate the temperature at which an analyzed part of zircon crystallized at. These inputs are pressure and aTiO2 or activity of titania. The activity depends on how much TiO2 was available in the melt as zircon crystallized and luckily several of these samples contain magmatic rutile (pure TiO2) so constraining the temperature is more straightforward. Other samples have a lower activity that was accounted for because of a differing mineral assemblage. The paired wilcoxon signed&ndash;rank test was conducted on the estimated temperature values to extract a geologic meaning. The test statistic for this temperature based test is close to the Ti based test with similar p&ndash;values. The 95% confidence interval is now an estimate of the difference between interior and exterior temperatures. See the results of this test below.
+
+```{r Ti-in-zircon Thermometer and Test, echo=TRUE, message=FALSE, warning=FALSE }
+#### Section 7 - Convert to temperature (interpretation; minimum T where aTiO2 = 1)
+
+cond = tibble(sample = c("JM25-42_", "JM25-43_", "JM25-44_", "JM25-45a_", 
+                         "JM25-46_", "JM25-48_", "JM25-49_", "JM25-51_", 
+                         "JMDC-08_", "JMDC-10_"),
+              aTiO2 = c(1, 1, 1, 1, 1, 1, 1, 0.6, 0.6, 0.6),
+              P_GPa = c(0.13, 0.13, 0.13, 0.13, 0.13, 0.13, 0.13, 0.13, 
+                        0.2, 0.2))
+
+grains = grains |> 
+  left_join(cond, by = "sample") |> 
+  mutate(f          = 1 / (1 + 10^-(3.37 - 0.77 * P_GPa)),
+         exterior_T = 4800 / (5.847 - 0.121 * P_GPa - 0.005615 * P_GPa^3 +
+                                  log10(aTiO2) - log10(exterior_Ti * f)) - 273.15,
+         interior_T = 4800 / (5.847 - 0.121 * P_GPa - 0.005615 * P_GPa^3 +
+                                  log10(aTiO2) - log10(interior_Ti * f)) - 273.15,
+         diff_T     = interior_T - exterior_T)
+
+#### Section 8 - Paired Wilcoxon signed-rank test on T
+
+wilcox.test(grains$interior_T, grains$exterior_T, paired = TRUE, conf.int = TRUE)
+```
+
+<br>
+
+```{r, fig.cap = "Figure 6. Probability density plot showing the difference in medians between interior and exterior temperature distributions for all grains.", fig.width=8, fig.height=8, fig.align='center'}
+## Long format for temperature
+grains_long_T = grains |> 
+  pivot_longer(c(exterior_T, interior_T), names_to = "Zone", values_to = "Temp") |> 
+  mutate(Zone = factor(Zone, levels = c("interior_T", "exterior_T"),
+                       labels = c("Interior (final 10 s)", "Exterior (initial 10 s)")))
+
+kde_mode = function(x) { d = density(x, na.rm = TRUE); d$x[which.max(d$y)] }   # x-value at the peak
+
+zone_stats_T = grains_long_T |> 
+  summarise(median = median(Temp), mode = kde_mode(Temp), .by = Zone)                                                    # print the values
+
+## Figure D1: temperature density curves with medians
+ggplot(grains_long_T, aes(x = Temp, fill = Zone, color = Zone)) +
+  geom_density(alpha = 0.35, linewidth = 0.8) +
+  geom_vline(data = zone_stats_T, aes(xintercept = median, color = Zone),
+             linetype = "dashed", linewidth = 0.8, show.legend = FALSE) +
+  geom_text(data = zone_stats_T, aes(x = median, y = Inf, label = paste0("median ", round(median), " \u00b0C"),
+                                     color = Zone),
+            hjust = -0.1, vjust = 1.5, show.legend = FALSE) +
+  scale_fill_manual(values = c("#8a2e53", "#db939c")) +
+  scale_color_manual(values = c("#8a2e53", "#db939c")) +
+  labs(x = "Ti-in-zircon temperature (\u00b0C)", y = "Density", fill = NULL, color = NULL,
+       caption = "Dashed = median. Minimum temperatures where aTiO2 = 1") +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+<br>
+
+# Summary & Conclusions
+
+Across 304 grains, zircon interiors consistently contained more Ti than their own exteriors (86.5% of grains). The typical within&ndash;grain difference was 6.2 ppm (95% CI 5.3&ndash;7.1 ppm; paired Wilcoxon signed&ndash;rank test, V = 41913, p < 0.001), and a rank&ndash;biserial correlation of 0.81 indicates a strong consistent shift. Converted to Ti&ndash;in&ndash;zircon temperatures, interiors were typically 48&ndash;60&deg;C hotter than exteriors (median difference = 53&deg;C)
+
+```{r, fig.cap = "Figure 7. Probability density plot showing the median difference between individual grain interior and exterior temperatures.", fig.width=8, fig.height=8, fig.align='center'}
+## Figure E: KDE of interior - exterior temperature differences
+ggplot(grains, aes(x = diff_T)) +
+  geom_density(fill = "#8a2e53", color = "#8a2e53", alpha = 0.35, linewidth = 0.8) +
+  geom_vline(xintercept = 0, linetype = "dashed") +
+  geom_vline(xintercept = median(grains$diff_T), color = "#db939c", linewidth = 1) +
+  annotate("text", x = median(grains$diff_T), y = Inf,
+           label = paste0("median ", round(median(grains$diff_T)), " \u00b0C"),
+           hjust = -0.1, vjust = 1.5, color = "#db939c") +
+  labs(x = "Interior - exterior temperature (\u00b0C)", y = "Density") +
+  theme_minimal()
+```
